@@ -403,6 +403,7 @@ export function iniciarLimpio({ T3 }) {
   /* SIEMPRE CORRIENDO: al abrir arranca la simulación base (Kennedy hoy) y la barra de años corre sola; al llegar al año 15 vuelve a empezar */
   setTimeout(function arrancar() { const L = document.getElementById('loader'); if ((L && !L.classList.contains('hidden')) || !UI) return void setTimeout(arrancar, 400);
     if (!ESC.activo) { escoger(13); setTimeout(() => { if (RELOJ.pausaSem) alternar(); pintarSeis(); }, 900); } }, 0);
+  /* guion narrado (data3d/guion.js): escoge simulación/escenario y le da play */ window.KEN_ESCOGER = (id) => { escoger(id); setTimeout(() => { if (RELOJ.pausaSem) alternar(); }, 900); };
   /* sin la capa de flujo de carros (las líneas de colores en las calles): los carros ya se ven */
   let nFc = 0; const fcOff = setInterval(() => { const fo = document.querySelector('#gs-fc button[data-v=""]'); if (fo && !fo.classList.contains('on')) fo.click(); if (++nFc > 40) clearInterval(fcOff); }, 500);
   /* VÍAS MÁS OSCURAS: calzada de asfalto oscuro y andenes un poco más oscuros (las rayas blancas quedan); el color multiplica la textura */

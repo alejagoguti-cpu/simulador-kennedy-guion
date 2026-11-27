@@ -188,7 +188,7 @@ document.addEventListener('DOMContentLoaded',()=>{
    else status.textContent='Cargando la vista inicial…';
  };
  const iv=setInterval(sync,500);sync();
- start.onclick=()=>{intro.remove();window.KEN_RELOJ?.arrancar();};
+ start.onclick=()=>{intro.remove();window.KEN_RELOJ?.arrancar();if(document.documentElement.classList.contains('limpio'))import('./data3d/tutorial.js?v=1').then(m=>m.iniciarTutorial()).catch(e=>console.warn('tutorial:',e));};
  setTimeout(()=>{if(start.disabled&&intro.isConnected){const retry=document.createElement('button');retry.className='retry-intro';retry.textContent='Reintentar carga';retry.onclick=()=>location.reload();status.after(retry);}},150000);
 });
 </script>

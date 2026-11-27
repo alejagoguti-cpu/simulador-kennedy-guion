@@ -11,8 +11,6 @@
 
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<meta http-equiv="Pragma" content="no-cache">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Simulador · Kennedy</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" /><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin /><link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;400;500&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -184,24 +182,10 @@
 document.addEventListener('DOMContentLoaded',()=>{
  const intro=document.getElementById('urbia-intro'),start=document.getElementById('urbia-start'),loader=document.getElementById('loader'),status=document.getElementById('estado-maqueta');
  intro.querySelectorAll('[data-zoom]').forEach(btn=>btn.onclick=()=>intro.querySelector('iframe').contentWindow.postMessage('zoom-'+btn.dataset.zoom,'*'));
- /* «Iniciar» se activa solo con TODO cargado: maqueta, capas, árboles, tráfico y la imagen satelital de Google ya a su nitidez final
-    (antes se activaba con la maqueta armada y la foto seguía bajando borrosa al entrar). Tope de 3 min tras la maqueta por si la red no termina. */
- let tAbierta=0,quieta=0;
- const listo=()=>{
-   if(!loader.classList.contains('hidden'))return 'Cargando la vista inicial…';
-   if(!tAbierta)tAbierta=performance.now();
-   const pasos=document.querySelectorAll('.cv-steps li'),ok=document.querySelectorAll('.cv-steps li.ok').length;
-   if(pasos.length&&ok<pasos.length)return 'Cargando '+(document.querySelector('.cv-steps li:not(.ok)')?.textContent.trim().toLowerCase()||'capas')+'… ('+ok+'/'+pasos.length+')';
-   const T=window.KEN_T3,tl=T&&T.tiles;
-   if(tl){const s=tl.stats,pend=s.downloading+s.parsing,fina=tl.errorTarget<=(T.errPortada||T.errMeta);
-     quieta=(T.mallaMostrada&&fina&&pend===0)?quieta+1:0;
-     if(quieta<4)return 'Cargando imagen satelital… '+(fina?(pend?pend+' teselas por bajar':'afinando'):'nitidez '+Math.round((T.errPortada||T.errMeta)/tl.errorTarget*100)+' %');}
-   return '';
- };
+ /* La escena básica permite entrar; árboles, tráfico y nitidez de teselas siguen cargando en segundo plano. */
  const sync=()=>{
-   const falta=listo();
-   if(!falta||(tAbierta&&performance.now()-tAbierta>180000)){clearInterval(iv);start.disabled=false;start.textContent='Iniciar';status.textContent='';}
-   else status.textContent=falta;
+   if(loader.classList.contains('hidden')&&window.KEN_T3?.ready){clearInterval(iv);start.disabled=false;start.textContent='Iniciar';status.textContent='';}
+   else status.textContent='Cargando la vista inicial…';
  };
  const iv=setInterval(sync,500);sync();
  start.onclick=()=>{intro.remove();window.KEN_RELOJ?.arrancar();};
@@ -299,16 +283,7 @@ import { crearControlTiempo } from './data3d/reloj_ui.js?v=10';
 crearControlTiempo(); // control de tiempo único (pausa, velocidad, fecha y hora) dentro de #trafficHud
 // caché de JSON compartida: cada archivo se descarga y se lee UNA vez aunque lo pidan varios módulos (giro_sim.json, trees.json, estrategias.json…)
 window.cargarJSON = window.cargarJSON || ((c) => (u) => c[u] || (c[u] = fetch(u).then(r => { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); })))({});
-/* ARRANQUE EN PARALELO: lo que necesita la portada para abrir con todo cargado se pide YA, todo a la vez. Antes se pedía en cadena (los usos de
-   los edificios esperaban al índice, las estrategias a las vías, los árboles 3D a todo lo anterior) y la conexión quedaba ociosa entre pasos.
-   Los JSON van a la caché compartida (mismas URL que piden los módulos). */
-if (!/[?&](modo|solo)=/.test(location.search)) {
-  ['data3d/trees.json', 'data3d/net.json', 'data3d/parques.json', 'data3d/water_bodies.json', 'data3d/edif/index.json', 'data3d/usos_edif.json?v=1', 'data3d/inem/celdas.json?v=1',
-   'data3d/bavaria.json?v=3', 'data3d/corabastos.json?v=3', 'data3d/tintal.json?v=2', 'data3d/conjuntos.json?v=3', 'data3d/estrategias.json?v=5', 'data3d/giro_sim.json',
-   'data3d/biotica.json?v=2', 'data3d/huertas_barrio.json?v=3', 'data3d/bavaria_arboles.json?v=3'].forEach(u => window.cargarJSON(u).catch(() => {}));
-  { const im = new Image(); im.src = 'data3d/textures/techos_kennedy.jpg'; } /* cubiertas reales (400 KB): antes se pedía tarde, detrás de la foto 3D */
-  /* los modelos 3D de los árboles NO se piden aquí: son ~4 MB y le quitaban la conexión al código de la página (giro_sim.js tardaba 49 s) */
-}
+/* Los datos se piden al iniciar cada capa. Evitamos saturar la conexión con 16 JSON que suman más de 12 MB. */
 /* ============================================================
    REN3D · KENNEDY 3D
    - Satélite real (Esri World Imagery)
@@ -640,9 +615,7 @@ function buildPoiList() {
   });
 }
 
-/* Compilación de shaders en paralelo: cuando aparecen materiales nuevos (al cargar edificios, árboles, capas...) se compilan con
-   renderer.compileAsync (KHR_parallel_shader_compile, en hilos de la tarjeta gráfica) y mientras tanto se deja quieta la última imagen.
-   Antes cada programa nuevo se compilaba al dibujarlo y congelaba la página (13 s de los 35 s de carga). La imagen final no cambia. */
+/* Compilar materiales nuevos en paralelo sin detener el dibujo: una compilación puede tardar varios segundos. */
 let gpuCompilando = false, gpuRevisar = 0;
 function compilandoGPU(cam) {
   if (gpuCompilando) return true;
@@ -939,7 +912,8 @@ function flight(ms) {
     /* detrás de la portada URBIA nadie ve la escena: se dibuja 1 vez por segundo (sube texturas y compila sombreadores) en vez de en cada cuadro.
        Antes la página iba a 1–5 cuadros/s mientras cargaba y eso frenaba también la descarga de la foto satelital */
     const tapada = !!document.getElementById('urbia-intro'); if (tapada && (T3._tTapa = (T3._tTapa || 0) + dt) < 1) { requestAnimationFrame(flight); return; } T3._tTapa = 0;
-    if (!compilandoGPU(cam)) if (!(SIM && SIM.render(cam))) { if (T3.composer) T3.composer.render(); else T3.renderer.render(T3.scene, cam); if (T3.trasRender) T3.trasRender(); } /* T3.trasRender: zoom del momento (data3d/zoom_momento.js) */ // con un sensor (CRT, NVG, FLIR) dibuja el simulador; si no, render con oclusión ambiental T3._cpuMs = (T3._cpuMs || 0) + performance.now() - now; /* tiempo del hilo principal en este bucle (data3d/calidad.js no baja la calidad gráfica si el cuello es la CPU) */
+    compilandoGPU(cam);
+    if (!(SIM && SIM.render(cam))) { if (T3.composer) T3.composer.render(); else T3.renderer.render(T3.scene, cam); if (T3.trasRender) T3.trasRender(); } /* T3.trasRender: zoom del momento (data3d/zoom_momento.js) */ // con un sensor (CRT, NVG, FLIR) dibuja el simulador; si no, render con oclusión ambiental T3._cpuMs = (T3._cpuMs || 0) + performance.now() - now; /* tiempo del hilo principal en este bucle (data3d/calidad.js no baja la calidad gráfica si el cuello es la CPU) */
     requestAnimationFrame(flight); return;
   }
   acc = Math.min(acc + ms, 60);
@@ -1560,20 +1534,13 @@ async function initTodoReal() {
       AVES = { grp: api.grp, nuevo: api }; registrarAves();
       if (!$('b-aves').classList.contains('on')) api.grp.visible = false;
     }).catch(e => { console.warn('aves 3D:', e); buildAves(THREE); registrarAves(); });
-    if (KEN) { const t0 = performance.now(); let tilesN = -1, tilesT = performance.now(), tResto = 0;
-      const listo = () => { /* Kennedy: se entra con TODO lo que se ve ya cargado: panel, edificios, vías, árboles, tráfico, cubiertas, Bavaria, El Tintal,
-           conjuntos, el carro real y la foto 3D afinada. Para que llegue antes: la foto 3D baja liviana hasta que está el panel y el INEM (24 MB, un sector
-           que se ve al acercarse) baja después. Tope de seguridad: 150 s. */
-        const TR = T3.TRAF, trafN = TR ? TR.steps.filter(Boolean).length : 0, trafOk = TR && trafN >= Math.min(TR.NS, 2 * TR.chunk);
-        if (T3.tilesCargadas !== tilesN) { tilesN = T3.tilesCargadas; tilesT = performance.now(); }
-        const falta = !(window.KEN3D && document.getElementById('gs-izq')) ? 'Preparando la simulación…'
-          : document.querySelectorAll('.cv-steps li.ok').length < PASOS.length ? 'Cargando capas…'
-          : !(T3.roofU && T3.roofU.uTechoOn.value > 0) ? 'Cargando cubiertas…'
-          : !(T3.tintal && T3.conjuntos && (GOOGLE || (LIVIANO && !MEDIO) || T3.bavaria)) ? 'Cargando Bavaria, El Tintal y conjuntos…' /* el INEM (inem.glb, 24 MB) ya no detiene la entrada: con una conexión normal eran 60-80 s de espera; baja después y aparece solo */
-          : !QUEST && !trafOk && !T3.traficoRespaldo ? 'Cargando tráfico · ' + Math.min(100, Math.round(100 * trafN / (TR ? 2 * TR.chunk : 1))) + ' %'
-          : ''; /* ya no se espera el modelo 3D del carro (12 s) ni el «Afinando la foto 3D» (5 s): el carro aparece al llegar y la portada URBIA ya espera la foto satelital */
+    if (KEN) { const t0 = performance.now();
+      const listo = () => { /* Abrir con edificios, vías y primera foto del suelo. Las capas restantes se completan dentro de la maqueta. */
+        const falta = document.querySelectorAll('.cv-steps li[data-k="edif"].ok, .cv-steps li[data-k="capas"].ok').length < 2 ? 'Cargando capas…'
+          : !T3.mallaMostrada && performance.now() - t0 < 8000 ? 'Cargando imagen satelital…'
+          : '';
         if (!falta) { $('lmsg').textContent = 'Listo'; setTimeout(abrirPortada, 600); } else { $('lmsg').textContent = falta; setTimeout(listo, 400); } };
-      listo(); } /* Kennedy: se entra con TODO cargado (edificios, vías, árboles, tráfico, foto real, cubiertas y panel; máx. 60 s) */ /* Kennedy: la portada con fotos se queda hasta que el modelo y el panel están listos (máx. 30 s), sin mostrar el suelo vacío */
+      listo(); }
     else abrirPortada(); // se abre en cuanto están los edificios y las capas; lo demás termina de bajar con la píldora de arriba
     say(REALISTA ? 'Kennedy fotorrealista · cargando la malla 3D de Google y el tráfico…' : 'TODO 3D listo · ' + B.length.toLocaleString('es-CO') + ' edificios · cargando árboles 3D y tráfico…', 5000);
     // 2) lo pesado se carga después, en segundo plano y sin bloquear (si algo falla queda lo liviano)
